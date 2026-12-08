@@ -6,6 +6,7 @@ use App\Models\Career;
 use App\Models\CurriculumItem;
 use App\Models\Faculty;
 use App\Models\Subject;
+use App\Models\Tuition;
 use App\Models\User;
 use App\Repositories\Contracts\OfferingRepositoryInterface;
 use App\Services\OfferingService;
@@ -400,5 +401,69 @@ class SoftwareQualityKpiTest extends TestCase
         $this->assertTrue($kpis['pruebas_fallidas']['cumple']);
         $this->assertTrue($kpis['validacion_entradas_invalidas']['cumple']);
         $this->assertSame(100.0, $kpis['validacion_entradas_invalidas']['valor']);
+    }
+
+    /**
+     * Verifica que los reportes se muestren en pantalla con filtros por fechas, materias y módulos
+     * sin depender de PDF/Excel, y que una oferta recién creada tenga ventana vigente de inscripción.
+     */
+    public function test_live_on_screen_reports_with_filters_and_recent_offering_enrollment(): void
+    {
+        $fac = Faculty::create(['code' => 'ING', 'name' => 'Facultad de Ingeniería', 'is_active' => true]);
+        $car = Career::create(['faculty_id' => $fac->id, 'code' => 'SIS', 'name' => 'Ingeniería de Sistemas', 'shifts' => ['manana', 'tarde'], 'is_active' => true]);
+        $sub = Subject::create(['faculty_id' => $fac->id, 'code' => 'SIS-101', 'area_prefix' => 'SIS', 'name' => 'Programación I', 'credits' => 4]);
+        CurriculumItem::create(['career_id' => $car->id, 'subject_id' => $sub->id, 'level' => 1, 'month_in_level' => 1, 'order_in_curriculum' => 1]);
+
+        $admin = User::create(['name' => 'Admin Rep', 'email' => 'adm.rep@upds.edu.bo', 'password' => Hash::make('Admin123*'), 'role' => User::ROLE_ADMIN, 'code' => 'ADM-REP']);
+        $teacher = User::create(['name' => 'Doc Rep', 'email' => 'doc.rep@upds.edu.bo', 'password' => Hash::make('Docente123*'), 'role' => User::ROLE_TEACHER, 'code' => 'DOC-REP', 'faculty_id' => $fac->id]);
+        $student = User::create(['name' => 'Est Rep', 'email' => 'est.rep@upds.edu.bo', 'password' => Hash::make('Estudiante123*'), 'role' => User::ROLE_STUDENT, 'code' => 'EST-REP', 'career_id' => $car->id]);
+        $student->careers()->attach($car->id, ['is_primary' => true, 'is_active' => true]);
+
+        $sem = app(SemesterService::class)->current();
+        $month = array_key_first($sem->months());
+
+        Tuition::create(['student_id' => $student->id, 'career_id' => $car->id, 'semester_id' => $sem->id, 'is_active' => true, 'max_subjects' => 6]);
+
+        // Incluso si la oferta se creó hoy con fecha inicio del día 1 del mes, la ventana desde creación sigue abierta
+        $off = app(OfferingService::class)->createOffering([
+            'subject_id' => $sub->id,
+            'semester_id' => $sem->id,
+            'month' => $month,
+            'start_date' => now()->copy()->startOfMonth()->format('Y-m-d'),
+            'end_date' => now()->copy()->endOfMonth()->format('Y-m-d'),
+            'shift' => 'manana',
+            'max_capacity' => 50,
+            'teacher_id' => $teacher->id,
+            'classroom' => 101,
+        ], $admin);
+
+        $this->assertTrue($off->isWithinEnrollmentWindow(now()));
+
+        // Inscripción del estudiante mediante POST HTTP real
+        $this->actingAs($student)->post(route('student.enrollments.store'), [
+            'offering_id' => $off->id,
+            'career_id' => $car->id,
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('enrollments', ['student_id' => $student->id, 'offering_id' => $off->id]);
+
+        // Reportes en pantalla con filtros por fechas, materia y módulo para los 3 roles (sin PDF/Excel)
+        $this->actingAs($admin)->get(route('reports.index', [
+            'report_type' => 'ofertas',
+            'subject_id' => $sub->id,
+            'month' => $month,
+            'date_from' => now()->copy()->startOfMonth()->format('Y-m-d'),
+        ]))->assertStatus(200)->assertSee('SIS-101')->assertDontSee('Descargar PDF');
+
+        $this->actingAs($teacher)->get(route('reports.index', [
+            'report_type' => 'docente_notas',
+            'subject_id' => $sub->id,
+        ]))->assertStatus(200)->assertSee('Est Rep')->assertDontSee('Descargar Excel');
+
+        $this->actingAs($student)->get(route('reports.index', [
+            'report_type' => 'estudiante_pensum',
+            'level' => 1,
+            'career_id' => $car->id,
+        ]))->assertStatus(200)->assertSee('SIS-101');
     }
 }

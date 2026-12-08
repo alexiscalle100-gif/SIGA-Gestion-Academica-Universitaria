@@ -18,8 +18,7 @@
     </div>
 
     <div class="flex items-center gap-2" x-data="{ closeModal: false }">
-        <a href="{{ route('reports.download', ['type' => 'offering-grades', 'format' => 'pdf', 'offering_id' => $offering->id]) }}" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">Acta PDF</a>
-        <a href="{{ route('reports.download', ['type' => 'offering-grades', 'format' => 'excel', 'offering_id' => $offering->id]) }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Acta Excel</a>
+        <a href="{{ route('reports.index', ['report_type' => 'docente_notas', 'offering_id' => $offering->id]) }}" class="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0F2744] text-xs font-semibold">Ver Reporte en Pantalla →</a>
 
         @if(! $offering->isManuallyClosed() && ! $offering->is_disabled)
             <button type="button"

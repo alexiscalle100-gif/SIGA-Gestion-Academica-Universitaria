@@ -66,8 +66,15 @@
             <div class="lg:col-span-7">
                 @if($selectedSubject)
                     @php
-                        $defaultStart = sprintf('%04d-%02d-01', $selectedSemester->year, $selectedMonth);
-                        $defaultEnd = \Illuminate\Support\Carbon::parse($defaultStart)->endOfMonth()->format('Y-m-d');
+                        $isCurrentMonth = ($selectedSemester->year === now()->year && $selectedMonth === now()->month);
+                        $monthFirst = sprintf('%04d-%02d-01', $selectedSemester->year, $selectedMonth);
+                        $monthLast = \Illuminate\Support\Carbon::parse($monthFirst)->endOfMonth();
+                        $defaultStartCarbon = $isCurrentMonth ? now()->copy() : \Illuminate\Support\Carbon::parse($monthFirst);
+                        $defaultEndCarbon = ($isCurrentMonth && $monthLast->diffInDays($defaultStartCarbon) < 15)
+                            ? $defaultStartCarbon->copy()->addDays(27)
+                            : $monthLast;
+                        $defaultStart = $defaultStartCarbon->format('Y-m-d');
+                        $defaultEnd = $defaultEndCarbon->format('Y-m-d');
                         $shiftDefaults = \App\Models\Career::SHIFT_SCHEDULES[$selectedShift] ?? ['start' => '07:30', 'end' => '11:30'];
                     @endphp
                     <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6" x-data="{
@@ -348,6 +355,9 @@
                                 </td>
                                 <td class="px-3 py-3 text-xs text-slate-600">
                                     {{ $off->start_date->format('d/m/Y') }}<br>{{ $off->end_date->format('d/m/Y') }}
+                                    <div class="text-[10px] mt-0.5 {{ $off->isWithinEnrollmentWindow() ? 'text-emerald-700 font-semibold' : 'text-slate-400' }}">
+                                        Insc. hasta {{ $off->enrollmentDeadline()->format('d/m/Y') }}
+                                    </div>
                                 </td>
                                 <td class="px-3 py-3 text-xs">
                                     <div class="font-semibold {{ $off->teacher ? 'text-slate-700' : 'text-amber-700 italic' }}">{{ $off->teacherLabel() }}</div>

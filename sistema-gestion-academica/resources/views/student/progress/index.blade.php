@@ -114,8 +114,7 @@
     <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
         <h2 class="font-bold text-[#0F2744]">Historial Completo de Intentos y Notas</h2>
         <div class="flex gap-2">
-            <a href="{{ route('reports.download', ['type' => 'student-history', 'format' => 'pdf']) }}" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">PDF</a>
-            <a href="{{ route('reports.download', ['type' => 'student-history', 'format' => 'excel']) }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Excel</a>
+            <a href="{{ route('reports.index', ['report_type' => 'estudiante_historial']) }}" class="px-3.5 py-1.5 rounded-lg bg-[#0F2744] hover:bg-[#1E3A5F] text-white text-xs font-semibold">Ver Reporte por Fechas y Módulos →</a>
         </div>
     </div>
     <table class="w-full text-sm text-left">

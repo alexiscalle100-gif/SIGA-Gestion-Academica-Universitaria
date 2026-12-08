@@ -190,14 +190,18 @@ class Offering extends Model
         }
 
         $today = ($referenceDate ?? now())->copy()->startOfDay();
-        $deadline = $this->start_date->copy()->addDays(self::ENROLLMENT_WINDOW_DAYS);
 
-        return $today->lte($deadline);
+        return $today->lte($this->enrollmentDeadline());
     }
 
     public function enrollmentDeadline(): Carbon
     {
-        return $this->start_date->copy()->addDays(self::ENROLLMENT_WINDOW_DAYS);
+        $byStart = $this->start_date->copy()->addDays(self::ENROLLMENT_WINDOW_DAYS);
+        $byCreated = $this->created_at
+            ? $this->created_at->copy()->startOfDay()->addDays(self::ENROLLMENT_WINDOW_DAYS)
+            : $byStart;
+
+        return $byStart->greaterThan($byCreated) ? $byStart : $byCreated;
     }
 
     public function availableSlots(): int

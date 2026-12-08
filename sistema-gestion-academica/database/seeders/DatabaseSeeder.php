@@ -425,6 +425,22 @@ class DatabaseSeeder extends Seeder
             'classroom' => 205,
         ]);
 
+        // Oferta ING #4: ELC-101 Sistemas Digitales I (Nivel 1, sin prerrequisitos) — Noche 18:45-22:15 — Docente Luigi
+        Offering::create([
+            'subject_id' => $subjects['ELC-101']->id,
+            'semester_id' => $currentSemester->id,
+            'month' => $curMonth,
+            'start_date' => $todayStart,
+            'end_date' => $monthEnd,
+            'shift' => 'noche',
+            'start_time' => '18:45',
+            'end_time' => '22:15',
+            'days_label' => 'Lunes a Viernes',
+            'max_capacity' => 50,
+            'teacher_id' => $docIng1->id,
+            'classroom' => 204,
+        ]);
+
         // Oferta EMP #1 (OTRA FACULTAD, MISMO HORARIO MAÑANA -> Choca con SIS-102 de Alexis en Doble Carrera!)
         $offAdmManana = Offering::create([
             'subject_id' => $subjects['ADM-E101']->id,
