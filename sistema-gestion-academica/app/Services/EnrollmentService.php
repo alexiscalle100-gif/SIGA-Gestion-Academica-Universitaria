@@ -54,6 +54,21 @@ class EnrollmentService
             ->count();
 
         if (! $selectedCareer || ! $tuition || ! $tuition->is_active) {
+            $previewOfferings = collect();
+            if ($selectedCareer) {
+                $previewSubjectIds = CurriculumItem::where('career_id', $selectedCareer->id)->pluck('subject_id');
+                $previewOfferings = Offering::query()
+                    ->where('semester_id', $semester->id)
+                    ->where('is_disabled', false)
+                    ->whereNull('closed_at')
+                    ->whereIn('subject_id', $previewSubjectIds)
+                    ->with(['subject.faculty', 'teacher', 'semester'])
+                    ->withCount('activeEnrollments')
+                    ->orderBy('month')
+                    ->orderBy('start_date')
+                    ->get();
+            }
+
             return [
                 'state' => 'no_tuition',
                 'semester' => $semester,
@@ -64,6 +79,7 @@ class EnrollmentService
                 'max_slots' => Tuition::DEFAULT_MAX_SUBJECTS,
                 'message' => 'Para habilitar tus materias, pasa por Caja o Contabilidad y realiza tu pago de matrícula.',
                 'offerings' => collect(),
+                'preview_offerings' => $previewOfferings,
             ];
         }
 
@@ -110,37 +126,35 @@ class EnrollmentService
             ->orderBy('start_date')
             ->orderBy('shift')
             ->get()
-            ->filter(function (Offering $offering) use ($today, $approvedIds, $inProgressIds, $curriculumBySubject, $student, $career) {
-                if (! $offering->isWithinEnrollmentWindow($today)) {
-                    return false;
-                }
+            ->filter(function (Offering $offering) use ($approvedIds, $inProgressIds, $curriculumBySubject) {
                 if (in_array((int) $offering->subject_id, $approvedIds, true)) {
                     return false;
                 }
                 if (in_array((int) $offering->subject_id, $inProgressIds, true)) {
                     return false;
                 }
-                $currItem = $curriculumBySubject->get($offering->subject_id);
-                if (! $currItem) {
-                    return false;
-                }
 
-                return $this->progress->checkPrerequisites($student, $career, $currItem, $approvedIds) === null;
+                return $curriculumBySubject->has($offering->subject_id);
             })
-            ->map(function (Offering $offering) use ($allSemesterEnrollments, $curriculumBySubject, $career) {
+            ->map(function (Offering $offering) use ($today, $allSemesterEnrollments, $curriculumBySubject, $student, $career, $approvedIds) {
+                $currItem = $curriculumBySubject->get($offering->subject_id);
+                $prereqError = $this->progress->checkPrerequisites($student, $career, $currItem, $approvedIds);
+                $windowOpen = $offering->isWithinEnrollmentWindow($today);
                 $conflictMsg = $this->detectCrossCareerConflict($allSemesterEnrollments, $offering, $career);
                 $isFull = $offering->availableSlots() <= 0;
-                $currItem = $curriculumBySubject->get($offering->subject_id);
 
                 return [
                     'offering' => $offering,
                     'curriculum_item' => $currItem,
                     'is_full' => $isFull,
+                    'window_closed' => ! $windowOpen,
+                    'prereq_error' => $prereqError,
                     'has_shift_conflict' => $conflictMsg !== null,
                     'conflict_message' => $conflictMsg,
-                    'can_enroll' => ! $isFull && $conflictMsg === null,
+                    'can_enroll' => $windowOpen && $prereqError === null && ! $isFull && $conflictMsg === null,
                 ];
             })
+            ->sortByDesc(fn (array $row) => $row['can_enroll'] ? 1 : 0)
             ->values();
 
         if ($candidateOfferings->isEmpty()) {

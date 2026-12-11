@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Career;
 use App\Models\CurriculumItem;
 use App\Models\Faculty;
+use App\Models\Offering;
 use App\Models\Subject;
 use App\Models\Tuition;
 use App\Models\User;
@@ -403,16 +404,16 @@ class SoftwareQualityKpiTest extends TestCase
         $this->assertSame(100.0, $kpis['validacion_entradas_invalidas']['valor']);
     }
 
-    /**
-     * Verifica que los reportes se muestren en pantalla con filtros por fechas, materias y módulos
-     * sin depender de PDF/Excel, y que una oferta recién creada tenga ventana vigente de inscripción.
-     */
-    public function test_live_on_screen_reports_with_filters_and_recent_offering_enrollment(): void
+    public function test_instant_reports_preview_with_date_filters_and_student_enrollment_visibility(): void
     {
         $fac = Faculty::create(['code' => 'ING', 'name' => 'Facultad de Ingeniería', 'is_active' => true]);
-        $car = Career::create(['faculty_id' => $fac->id, 'code' => 'SIS', 'name' => 'Ingeniería de Sistemas', 'shifts' => ['manana', 'tarde'], 'is_active' => true]);
-        $sub = Subject::create(['faculty_id' => $fac->id, 'code' => 'SIS-101', 'area_prefix' => 'SIS', 'name' => 'Programación I', 'credits' => 4]);
-        CurriculumItem::create(['career_id' => $car->id, 'subject_id' => $sub->id, 'level' => 1, 'month_in_level' => 1, 'order_in_curriculum' => 1]);
+        $car = Career::create(['faculty_id' => $fac->id, 'code' => 'SIS', 'name' => 'Sistemas', 'shifts' => ['manana', 'tarde'], 'is_active' => true]);
+        $sub1 = Subject::create(['faculty_id' => $fac->id, 'code' => 'SIS-101', 'area_prefix' => 'SIS', 'name' => 'Intro Prog', 'credits' => 4]);
+        $sub2 = Subject::create(['faculty_id' => $fac->id, 'code' => 'SIS-102', 'area_prefix' => 'SIS', 'name' => 'POO', 'credits' => 4]);
+
+        CurriculumItem::create(['career_id' => $car->id, 'subject_id' => $sub1->id, 'level' => 1, 'month_in_level' => 1, 'order_in_curriculum' => 1]);
+        $item2 = CurriculumItem::create(['career_id' => $car->id, 'subject_id' => $sub2->id, 'level' => 2, 'month_in_level' => 1, 'order_in_curriculum' => 7]);
+        $item2->prerequisites()->attach($sub1->id);
 
         $admin = User::create(['name' => 'Admin Rep', 'email' => 'adm.rep@upds.edu.bo', 'password' => Hash::make('Admin123*'), 'role' => User::ROLE_ADMIN, 'code' => 'ADM-REP']);
         $teacher = User::create(['name' => 'Doc Rep', 'email' => 'doc.rep@upds.edu.bo', 'password' => Hash::make('Docente123*'), 'role' => User::ROLE_TEACHER, 'code' => 'DOC-REP', 'faculty_id' => $fac->id]);
@@ -420,50 +421,57 @@ class SoftwareQualityKpiTest extends TestCase
         $student->careers()->attach($car->id, ['is_primary' => true, 'is_active' => true]);
 
         $sem = app(SemesterService::class)->current();
-        $month = array_key_first($sem->months());
+        $month = now()->month;
+        $off1 = Offering::create([
+            'subject_id' => $sub1->id, 'semester_id' => $sem->id, 'month' => $month,
+            'start_date' => now()->format('Y-m-d'), 'end_date' => now()->addDays(20)->format('Y-m-d'),
+            'shift' => 'manana', 'max_capacity' => 50, 'teacher_id' => $teacher->id, 'classroom' => 101,
+        ]);
+        Offering::create([
+            'subject_id' => $sub2->id, 'semester_id' => $sem->id, 'month' => $month,
+            'start_date' => now()->format('Y-m-d'), 'end_date' => now()->addDays(20)->format('Y-m-d'),
+            'shift' => 'tarde', 'max_capacity' => 50, 'teacher_id' => $teacher->id, 'classroom' => 102,
+        ]);
 
-        Tuition::create(['student_id' => $student->id, 'career_id' => $car->id, 'semester_id' => $sem->id, 'is_active' => true, 'max_subjects' => 6]);
+        // Sin matrícula: el estudiante ve la vista previa informativa de ofertas
+        $this->actingAs($student)->get(route('student.enrollments.index'))
+            ->assertStatus(200)
+            ->assertSee('SIS-101');
 
-        // Incluso si la oferta se creó hoy con fecha inicio del día 1 del mes, la ventana desde creación sigue abierta
-        $off = app(OfferingService::class)->createOffering([
-            'subject_id' => $sub->id,
-            'semester_id' => $sem->id,
-            'month' => $month,
-            'start_date' => now()->copy()->startOfMonth()->format('Y-m-d'),
-            'end_date' => now()->copy()->endOfMonth()->format('Y-m-d'),
-            'shift' => 'manana',
-            'max_capacity' => 50,
-            'teacher_id' => $teacher->id,
-            'classroom' => 101,
-        ], $admin);
+        // Con matrícula: ve SIS-101 habilitada y SIS-102 marcada como "Falta Prerrequisito"
+        Tuition::create([
+            'student_id' => $student->id, 'career_id' => $car->id, 'semester_id' => $sem->id, 'is_active' => true, 'max_subjects' => 6,
+        ]);
+        $this->actingAs($student)->get(route('student.enrollments.index'))
+            ->assertStatus(200)
+            ->assertSee('Inscribirme')
+            ->assertSee('Falta Prerrequisito');
 
-        $this->assertTrue($off->isWithinEnrollmentWindow(now()));
+        // Reporte instantáneo HTML + JSON filtrado por fechas (Admin, Docente y Estudiante)
+        $this->actingAs($admin)->get(route('reports.index'))->assertStatus(200)->assertSee('SIS-101');
+        $this->actingAs($admin)->getJson(route('reports.preview', [
+            'type' => 'offerings-by-date',
+            'date_from' => now()->subDay()->format('Y-m-d'),
+            'date_to' => now()->addDay()->format('Y-m-d'),
+        ]))->assertStatus(200)->assertJsonCount(2, 'rows');
 
-        // Inscripción del estudiante mediante POST HTTP real
-        $this->actingAs($student)->post(route('student.enrollments.store'), [
-            'offering_id' => $off->id,
-            'career_id' => $car->id,
-        ])->assertRedirect();
+        // Rango futuro vacío
+        $this->actingAs($admin)->getJson(route('reports.preview', [
+            'type' => 'offerings-by-date',
+            'date_from' => now()->addMonths(2)->format('Y-m-d'),
+            'date_to' => now()->addMonths(3)->format('Y-m-d'),
+        ]))->assertStatus(200)->assertJsonCount(0, 'rows');
 
-        $this->assertDatabaseHas('enrollments', ['student_id' => $student->id, 'offering_id' => $off->id]);
+        // Docente ve sus ofertas y su acta; Admin tiene 403 en acta de notas
+        $this->actingAs($teacher)->getJson(route('reports.preview', [
+            'type' => 'offering-grades',
+            'offering_id' => $off1->id,
+        ]))->assertStatus(200);
+        $this->actingAs($admin)->getJson(route('reports.preview', [
+            'type' => 'offering-grades',
+            'offering_id' => $off1->id,
+        ]))->assertStatus(403);
 
-        // Reportes en pantalla con filtros por fechas, materia y módulo para los 3 roles (sin PDF/Excel)
-        $this->actingAs($admin)->get(route('reports.index', [
-            'report_type' => 'ofertas',
-            'subject_id' => $sub->id,
-            'month' => $month,
-            'date_from' => now()->copy()->startOfMonth()->format('Y-m-d'),
-        ]))->assertStatus(200)->assertSee('SIS-101')->assertDontSee('Descargar PDF');
-
-        $this->actingAs($teacher)->get(route('reports.index', [
-            'report_type' => 'docente_notas',
-            'subject_id' => $sub->id,
-        ]))->assertStatus(200)->assertSee('Est Rep')->assertDontSee('Descargar Excel');
-
-        $this->actingAs($student)->get(route('reports.index', [
-            'report_type' => 'estudiante_pensum',
-            'level' => 1,
-            'career_id' => $car->id,
-        ]))->assertStatus(200)->assertSee('SIS-101');
+        $this->actingAs($student)->get(route('reports.index'))->assertStatus(200);
     }
 }

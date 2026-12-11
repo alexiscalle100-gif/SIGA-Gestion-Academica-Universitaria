@@ -36,6 +36,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/notificaciones/leer-todas', [NotificationController::class, 'markAllRead'])->name('notifications.readAll');
 
     Route::get('/reportes', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reportes/vista-previa', [ReportController::class, 'preview'])->name('reports.preview');
     Route::get('/reportes/{type}/{format}', [ReportController::class, 'download'])->name('reports.download');
 
     // ======================= ADMINISTRADOR =======================

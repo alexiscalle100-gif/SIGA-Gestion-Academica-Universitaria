@@ -409,7 +409,7 @@ class DatabaseSeeder extends Seeder
             'classroom' => 201,
         ]);
 
-        // Oferta ING #3: CPA-101 Contabilidad Básica — Noche 18:45-22:15 — Docente Valeria
+        // Oferta ING #3: CPA-101 Contabilidad Básica — Noche 18:45-22:15 — Docente Valeria (Nivel 2, sin prerrequisitos)
         Offering::create([
             'subject_id' => $subjects['CPA-101']->id,
             'semester_id' => $currentSemester->id,
@@ -425,20 +425,20 @@ class DatabaseSeeder extends Seeder
             'classroom' => 205,
         ]);
 
-        // Oferta ING #4: ELC-101 Sistemas Digitales I (Nivel 1, sin prerrequisitos) — Noche 18:45-22:15 — Docente Luigi
+        // Oferta ING #4: ELC-101 Sistemas Digitales I — Mañana 07:30-11:30 — Docente Valeria (Nivel 1, común a SIS/TEL/IND, sin prerrequisitos)
         Offering::create([
             'subject_id' => $subjects['ELC-101']->id,
             'semester_id' => $currentSemester->id,
             'month' => $curMonth,
             'start_date' => $todayStart,
             'end_date' => $monthEnd,
-            'shift' => 'noche',
-            'start_time' => '18:45',
-            'end_time' => '22:15',
+            'shift' => 'manana',
+            'start_time' => '07:30',
+            'end_time' => '11:30',
             'days_label' => 'Lunes a Viernes',
             'max_capacity' => 50,
-            'teacher_id' => $docIng1->id,
-            'classroom' => 204,
+            'teacher_id' => $docIng2->id,
+            'classroom' => 206,
         ]);
 
         // Oferta EMP #1 (OTRA FACULTAD, MISMO HORARIO MAÑANA -> Choca con SIS-102 de Alexis en Doble Carrera!)

@@ -29,7 +29,8 @@
         </span>
     </div>
     <div class="flex gap-2">
-        <a href="{{ route('reports.index', ['report_type' => 'pensum', 'career_id' => $career->id]) }}" class="px-3.5 py-1.5 rounded-lg bg-[#0F2744] hover:bg-[#1E3A5F] text-white text-xs font-semibold">Ver Reporte por Nivel / Módulo →</a>
+        <a href="{{ route('reports.download', ['type' => 'subjects-by-career', 'format' => 'pdf', 'career_id' => $career->id]) }}" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold">Pensum PDF</a>
+        <a href="{{ route('reports.download', ['type' => 'subjects-by-career', 'format' => 'excel', 'career_id' => $career->id]) }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Pensum Excel</a>
     </div>
 </div>
 

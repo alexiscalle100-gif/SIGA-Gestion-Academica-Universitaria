@@ -29,6 +29,28 @@
                     </div>
                     <p class="text-sm">{{ $portal['message'] }}</p>
                 </div>
+
+                @if(! empty($portal['preview_offerings']) && $portal['preview_offerings']->isNotEmpty())
+                    <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                        <div class="flex items-center justify-between gap-2 mb-3">
+                            <h3 class="font-bold text-sm text-[#0F2744]">Ofertas vigentes en {{ $portal['selected_career']?->name }} (Vista informativa)</h3>
+                            <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">Requiere matrícula activa</span>
+                        </div>
+                        <div class="divide-y divide-slate-100">
+                            @foreach($portal['preview_offerings'] as $off)
+                                @php $style = $off->subject->areaStyle(); @endphp
+                                <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                    <div>
+                                        <span class="px-2 py-0.5 rounded font-mono text-[11px] font-bold border {{ $style['bg'] }} {{ $style['text'] }} {{ $style['border'] }}">{{ $off->subject->code }}</span>
+                                        <span class="font-bold text-slate-800 ml-1.5">{{ $off->subject->name }}</span>
+                                        <div class="text-slate-500 mt-1">{{ $off->monthLabel() }} · {{ $off->scheduleText() }} · {{ $off->classroomLabel() }} · Docente: {{ $off->teacherLabel() }}</div>
+                                    </div>
+                                    <span class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 font-semibold shrink-0">Activa tu matrícula para inscribirte</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
             @elseif($portal['state'] === 'quota_reached')
                 <!-- Cupo de 6 materias alcanzado: sin mensaje, sección oculta -->
             @elseif($portal['state'] === 'no_offerings')
@@ -72,6 +94,18 @@
                                         Docente: {{ $off->teacherLabel() }} · Módulo: {{ $off->start_date->format('d/m/Y') }} al
                                         {{ $off->end_date->format('d/m/Y') }}
                                     </div>
+                                    @if($row['prereq_error'])
+                                        <div
+                                            class="mt-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 font-semibold">
+                                            ⚠ {{ $row['prereq_error'] }}
+                                        </div>
+                                    @endif
+                                    @if($row['window_closed'])
+                                        <div
+                                            class="mt-2 px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 font-semibold">
+                                            ⏱ Ventana de inscripción cerrada (cerró el {{ $off->enrollmentDeadline()->format('d/m/Y') }}, máx. 4 días desde el inicio del módulo).
+                                        </div>
+                                    @endif
                                     @if($row['has_shift_conflict'])
                                         <div
                                             class="mt-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
@@ -86,7 +120,13 @@
                                         Lugares: {{ $off->availableSlots() }} / {{ $off->max_capacity }}
                                     </span>
 
-                                    @if($row['is_full'])
+                                    @if($row['window_closed'])
+                                        <button type="button" disabled
+                                            class="px-4 py-2 rounded-lg bg-slate-200 text-slate-500 text-xs font-bold cursor-not-allowed">Ventana Cerrada</button>
+                                    @elseif($row['prereq_error'])
+                                        <button type="button" disabled
+                                            class="px-4 py-2 rounded-lg bg-amber-100 text-amber-800 text-xs font-bold cursor-not-allowed">Falta Prerrequisito</button>
+                                    @elseif($row['is_full'])
                                         <button type="button" disabled
                                             class="px-4 py-2 rounded-lg bg-slate-200 text-slate-500 text-xs font-bold cursor-not-allowed">Sin
                                             cupos</button>

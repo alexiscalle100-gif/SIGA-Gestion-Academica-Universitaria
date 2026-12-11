@@ -61,11 +61,12 @@
 
     <div class="flex flex-wrap gap-3 mb-7">
         @if($portal['state'] !== 'quota_reached')
-            <a href="{{ route('student.enrollments.index') }}"
-                class="px-4 py-2.5 rounded-lg bg-[#0F2744] hover:bg-[#1E3A5F] text-white text-sm font-semibold">Inscripción de
-                Materias</a>
+            <a href="{{ route('student.enrollments.index', ['career_id' => $selectedCareer?->id]) }}"
+                class="px-4 py-2.5 rounded-lg bg-[#0F2744] hover:bg-[#1E3A5F] text-white text-sm font-semibold">
+                Inscripción de Materias ({{ $portal['offerings']->where('can_enroll', true)->count() }} disponibles)
+            </a>
         @endif
-        <a href="{{ route('student.progress') }}"
+        <a href="{{ route('student.progress', ['career_id' => $selectedCareer?->id]) }}"
             class="px-4 py-2.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-semibold">Mi
             Pensum (48 Materias) e Historial</a>
     </div>

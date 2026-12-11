@@ -1,234 +1,294 @@
 @extends('layouts.app')
 
-@section('title', 'Reportes Académicos')
-@section('header', 'Reportes Académicos en Pantalla')
+@section('title', 'Reportes Instantáneos')
+@section('header', 'Reportes Instantáneos y Exportación')
 
 @section('content')
-<div class="space-y-6">
-    <!-- Selector de tipo de reporte según rol -->
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 print:hidden">
-        <div class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">Tipo de Reporte</div>
-        <div class="flex flex-wrap gap-2">
-            @foreach($allowedTypes as $typeKey => $typeLabel)
-                <a href="{{ route('reports.index', ['report_type' => $typeKey]) }}"
-                   class="px-4 py-2 rounded-lg text-xs font-bold border transition
-                   {{ $reportType === $typeKey ? 'bg-[#0F2744] text-white border-[#0F2744]' : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-[#1E3A5F]' }}">
-                    {{ $typeLabel }}
-                </a>
+<div x-data="{
+        type: '{{ $selectedType }}',
+        dateFrom: '{{ $dateFrom }}',
+        dateTo: '{{ $dateTo }}',
+        facultyId: '{{ $facultyId ?? '' }}',
+        careerId: '{{ $careerId ?? '' }}',
+        offeringId: '{{ $offeringId ?? '' }}',
+        status: '{{ $status ?? '' }}',
+        search: '',
+        loading: false,
+        report: @js($reportData),
+        queryString() {
+            const p = new URLSearchParams();
+            p.set('type', this.type);
+            if (this.dateFrom) p.set('date_from', this.dateFrom);
+            if (this.dateTo) p.set('date_to', this.dateTo);
+            if (this.facultyId) p.set('faculty_id', this.facultyId);
+            if (this.careerId) p.set('career_id', this.careerId);
+            if (this.offeringId) p.set('offering_id', this.offeringId);
+            if (this.status) p.set('status', this.status);
+            return p.toString();
+        },
+        async refresh() {
+            this.loading = true;
+            try {
+                const res = await fetch('{{ route('reports.preview') }}?' + this.queryString(), {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (res.ok) {
+                    this.report = await res.json();
+                }
+            } finally {
+                this.loading = false;
+            }
+        },
+        selectType(t) {
+            this.type = t;
+            this.status = '';
+            this.search = '';
+            this.refresh();
+        },
+        setPreset(preset) {
+            const now = new Date();
+            const pad = n => String(n).padStart(2, '0');
+            const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+            if (preset === 'today') {
+                this.dateFrom = fmt(now);
+                this.dateTo = fmt(now);
+            } else if (preset === 'week') {
+                const start = new Date(now);
+                start.setDate(now.getDate() - 6);
+                this.dateFrom = fmt(start);
+                this.dateTo = fmt(now);
+            } else if (preset === 'month') {
+                const start = new Date(now.getFullYear(), now.getMonth(), 1);
+                const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+                this.dateFrom = fmt(start);
+                this.dateTo = fmt(end);
+            } else {
+                this.dateFrom = '';
+                this.dateTo = '';
+            }
+            this.refresh();
+        },
+        filteredRows() {
+            const rows = this.report?.rows || [];
+            const q = this.search.trim().toLowerCase();
+            if (!q) return rows;
+            return rows.filter(r => r.some(c => String(c ?? '').toLowerCase().includes(q)));
+        },
+        downloadUrl(format) {
+            return `{{ url('/reportes') }}/${this.type}/${format}?` + this.queryString();
+        }
+    }" class="space-y-6">
+
+    <!-- 1. Selector de tipo de reporte (muestra al instante al hacer clic) -->
+    <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <div class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">1. Selecciona el Reporte</div>
+        <div class="flex flex-wrap gap-2.5">
+            @foreach($availableTypes as $key => $info)
+                <button type="button"
+                        @click="selectType('{{ $key }}')"
+                        :class="type === '{{ $key }}' ? 'bg-[#0F2744] text-white border-[#0F2744] shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-[#1E3A5F]'"
+                        class="px-4 py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer">
+                    {{ $info['label'] }}
+                </button>
             @endforeach
         </div>
     </div>
 
-    <!-- Filtros dinámicos por Fechas, Materias, Módulos, Niveles y Turnos -->
-    <form method="GET" action="{{ route('reports.index') }}" class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 print:hidden">
-        <input type="hidden" name="report_type" value="{{ $reportType }}">
-        <div class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Filtros del Reporte</div>
+    <!-- 2. Filtros por fecha, unidad académica y estado (actualización instantánea sin descargar) -->
+    <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-500">2. Filtrar por Fecha y Criterios</div>
+            <div class="flex flex-wrap gap-1.5 text-[11px]">
+                <button type="button" @click="setPreset('today')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-700 font-semibold cursor-pointer">Hoy</button>
+                <button type="button" @click="setPreset('week')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-700 font-semibold cursor-pointer">Últimos 7 días</button>
+                <button type="button" @click="setPreset('month')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-700 font-semibold cursor-pointer">Este mes</button>
+                <button type="button" @click="setPreset('all')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer">Todas las fechas</button>
+            </div>
+        </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            @if(! in_array($reportType, ['pensum', 'estudiante_pensum'], true))
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fecha desde</label>
-                    <input type="date" name="date_from" value="{{ $filters['date_from'] }}"
-                           class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fecha hasta</label>
-                    <input type="date" name="date_to" value="{{ $filters['date_to'] }}"
-                           class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Semestre</label>
-                    <select name="semester_id" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                        <option value="">Todos los semestres</option>
-                        @foreach($semesters as $sem)
-                            <option value="{{ $sem->id }}" @selected($filters['semester_id'] === $sem->id)>{{ $sem->code }} ({{ $sem->periodLabel() }})</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Mes / Módulo</label>
-                    <select name="month" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                        <option value="">Todos los meses</option>
-                        @foreach(\App\Models\Semester::ALL_MONTHS as $mNum => $mName)
-                            <option value="{{ $mNum }}" @selected($filters['month'] === $mNum)>{{ $mName }}</option>
-                        @endforeach
-                    </select>
-                </div>
-            @else
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nivel (Módulo anual)</label>
-                    <select name="level" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                        <option value="">Todos los niveles (1–8)</option>
-                        @for($lvl = 1; $lvl <= 8; $lvl++)
-                            <option value="{{ $lvl }}" @selected($filters['level'] === $lvl)>Nivel {{ $lvl }} (Año {{ ceil($lvl / 2) }})</option>
-                        @endfor
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Mes dentro del Nivel</label>
-                    <select name="month" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                        <option value="">Todos (1–6)</option>
-                        @for($m = 1; $m <= 6; $m++)
-                            <option value="{{ $m }}" @selected($filters['month'] === $m)>Mes {{ $m }}</option>
-                        @endfor
-                    </select>
-                </div>
-            @endif
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div x-show="type !== 'subjects-by-career' && type !== 'offering-grades'">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Fecha desde</label>
+                <input type="date" x-model="dateFrom" @change="refresh()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+            </div>
 
-            <div>
-                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Materia</label>
-                <select name="subject_id" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                    <option value="">Todas las materias</option>
-                    @foreach($subjects as $subj)
-                        <option value="{{ $subj->id }}" @selected($filters['subject_id'] === $subj->id)>{{ $subj->code }} — {{ $subj->name }}</option>
-                    @endforeach
-                </select>
+            <div x-show="type !== 'subjects-by-career' && type !== 'offering-grades'">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Fecha hasta</label>
+                <input type="date" x-model="dateTo" @change="refresh()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
             </div>
 
             @if($user->isAdmin())
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Facultad</label>
-                    <select name="faculty_id" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                <div x-show="type === 'offerings-by-date' || type === 'enrollments-by-date'">
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Facultad</label>
+                    <select x-model="facultyId" @change="refresh()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
                         <option value="">Todas las facultades</option>
                         @foreach($faculties as $fac)
-                            <option value="{{ $fac->id }}" @selected($filters['faculty_id'] === $fac->id)>{{ $fac->name }}</option>
+                            <option value="{{ $fac->id }}">{{ $fac->code }} - {{ $fac->name }}</option>
                         @endforeach
+                    </select>
+                </div>
+
+                <div x-show="type === 'enrollments-by-date' || type === 'tuitions-by-date' || type === 'subjects-by-career'">
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Carrera</label>
+                    <select x-model="careerId" @change="refresh()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                        <option value="">Todas las carreras</option>
+                        @foreach($careers as $c)
+                            <option value="{{ $c->id }}">{{ $c->code }} - {{ $c->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div x-show="type === 'offerings-by-date' || type === 'enrollments-by-date' || type === 'tuitions-by-date'">
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Estado</label>
+                    <select x-model="status" @change="refresh()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                        <option value="">Todos los estados</option>
+                        <template x-if="type === 'offerings-by-date'">
+                            <optgroup label="Ofertas">
+                                <option value="habilitada">Habilitada</option>
+                                <option value="en_curso">En curso</option>
+                                <option value="cerrada">Cerrada</option>
+                                <option value="deshabilitada">Deshabilitada</option>
+                            </optgroup>
+                        </template>
+                        <template x-if="type === 'enrollments-by-date'">
+                            <optgroup label="Inscripciones">
+                                <option value="en_curso">En curso</option>
+                                <option value="aprobada">Aprobada</option>
+                                <option value="reprobada">Reprobada</option>
+                                <option value="anulada">Anulada</option>
+                            </optgroup>
+                        </template>
+                        <template x-if="type === 'tuitions-by-date'">
+                            <optgroup label="Matrículas">
+                                <option value="activa">Activa</option>
+                                <option value="inactiva">Inactiva</option>
+                            </optgroup>
+                        </template>
                     </select>
                 </div>
             @endif
 
-            @if($user->isAdmin() || $user->isTeacher() || ($user->isStudent() && $studentCareers->count() > 1))
+            @if($user->isTeacher())
+                <div x-show="type === 'offering-enrolled-students' || type === 'offering-grades'" class="lg:col-span-2">
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Oferta Académica</label>
+                    <select x-model="offeringId" @change="refresh()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                        @forelse($teacherOfferings as $o)
+                            <option value="{{ $o->id }}">{{ $o->semester->code }} · {{ $o->monthLabel() }} — {{ $o->subject->code }} ({{ $o->active_enrollments_count }} inscritos)</option>
+                        @empty
+                            <option value="">Sin ofertas</option>
+                        @endforelse
+                    </select>
+                </div>
+            @endif
+
+            @if($user->isStudent())
+                @if($studentCareers->count() > 1)
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-600 mb-1">Carrera</label>
+                        <select x-model="careerId" @change="refresh()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                            <option value="">Todas mis carreras</option>
+                            @foreach($studentCareers as $sc)
+                                <option value="{{ $sc->id }}">{{ $sc->code }} - {{ $sc->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
                 <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Carrera</label>
-                    <select name="career_id" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                        @if(! ($user->isStudent() && $reportType === 'estudiante_pensum'))
-                            <option value="">Todas las carreras</option>
-                        @endif
-                        @foreach($user->isStudent() ? $studentCareers : $careers as $car)
-                            <option value="{{ $car->id }}" @selected($filters['career_id'] === $car->id)>{{ $car->code }} — {{ $car->name }}</option>
-                        @endforeach
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Estado</label>
+                    <select x-model="status" @change="refresh()" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+                        <option value="">Todos</option>
+                        <option value="en_curso">En curso</option>
+                        <option value="aprobada">Aprobada</option>
+                        <option value="reprobada">Reprobada</option>
+                        <option value="anulada">Anulada</option>
                     </select>
                 </div>
             @endif
 
-            @if($user->isTeacher() && in_array($reportType, ['docente_inscritos', 'docente_notas'], true))
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Oferta Específica</label>
-                    <select name="offering_id" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                        <option value="">Todas mis ofertas</option>
-                        @foreach($teacherOfferings as $off)
-                            <option value="{{ $off->id }}" @selected($filters['offering_id'] === $off->id)>{{ $off->semester->code }} · {{ $off->monthLabel() }} — {{ $off->subject->code }}</option>
-                        @endforeach
-                    </select>
-                </div>
-            @endif
-
-            @if(! in_array($reportType, ['pensum', 'estudiante_pensum'], true))
-                <div>
-                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Turno</label>
-                    <select name="shift" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                        <option value="">Todos los turnos</option>
-                        @foreach(\App\Models\Career::SHIFTS as $sk => $sl)
-                            <option value="{{ $sk }}" @selected($filters['shift'] === $sk)>{{ $sl }}</option>
-                        @endforeach
-                    </select>
-                </div>
-            @endif
-
-            <div>
-                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Estado</label>
-                <select name="status" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
-                    <option value="">Todos los estados</option>
-                    @if(in_array($reportType, ['ofertas', 'docente_ofertas'], true))
-                        <option value="habilitada" @selected($filters['status'] === 'habilitada')>Habilitada</option>
-                        <option value="en_curso" @selected($filters['status'] === 'en_curso')>En curso</option>
-                        <option value="cerrada" @selected($filters['status'] === 'cerrada')>Cerrada</option>
-                        <option value="deshabilitada" @selected($filters['status'] === 'deshabilitada')>Deshabilitada</option>
-                    @elseif($reportType !== 'pensum')
-                        <option value="en_curso" @selected($filters['status'] === 'en_curso')>En curso</option>
-                        <option value="aprobada" @selected($filters['status'] === 'aprobada')>Aprobada</option>
-                        <option value="reprobada" @selected($filters['status'] === 'reprobada')>Reprobada</option>
-                        @if($reportType !== 'estudiante_pensum')
-                            <option value="anulada" @selected($filters['status'] === 'anulada')>Anulada</option>
-                        @else
-                            <option value="no_cursada" @selected($filters['status'] === 'no_cursada')>No cursada</option>
-                        @endif
-                    @endif
-                </select>
+            <div class="lg:col-span-1">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Buscar en tabla</label>
+                <input type="text" x-model="search" placeholder="Filtrar texto al instante..." class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
             </div>
         </div>
+    </div>
 
-        <div class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap gap-2">
-                <button type="submit" class="px-5 py-2 rounded-lg bg-[#0F2744] hover:bg-[#1E3A5F] text-white text-xs font-bold cursor-pointer">
-                    Filtrar y Ver Reporte
+    <!-- 3. Vista Previa Instantánea del Reporte -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-50/70">
+            <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h2 class="text-lg font-bold text-[#0F2744]" x-text="report.title"></h2>
+                    <span x-show="loading" x-cloak class="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold">Actualizando...</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5" x-text="report.subtitle"></p>
+                <div class="mt-2.5 flex flex-wrap gap-2">
+                    <template x-for="[k, v] in Object.entries(report.meta || {})" :key="k">
+                        <span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700">
+                            <strong x-text="k + ':'"></strong> <span x-text="v"></span>
+                        </span>
+                    </template>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button" @click="window.print()"
+                        class="px-3.5 py-2 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">
+                    Imprimir
                 </button>
-                <a href="{{ route('reports.index', ['report_type' => $reportType]) }}" class="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
-                    Limpiar Filtros
+                <a :href="downloadUrl('pdf')"
+                   class="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">
+                    Exportar PDF
+                </a>
+                <a :href="downloadUrl('excel')"
+                   class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                    Exportar Excel
                 </a>
             </div>
-            <button type="button" onclick="window.print()" class="px-4 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
-                Imprimir Pantalla
-            </button>
         </div>
-    </form>
 
-    <!-- Resumen KPI del reporte en vivo -->
-    @if(! empty($report['summary']))
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            @foreach($report['summary'] as $card)
-                @php
-                    $colorClass = match($card['tone'] ?? 'navy') {
-                        'emerald' => 'text-emerald-700',
-                        'sky' => 'text-sky-700',
-                        'amber' => 'text-amber-600',
-                        'indigo' => 'text-indigo-700',
-                        default => 'text-[#0F2744]',
-                    };
-                @endphp
-                <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-                    <div class="text-xs font-semibold uppercase text-slate-500">{{ $card['label'] }}</div>
-                    <div class="mt-1 text-2xl font-bold {{ $colorClass }}">{{ $card['value'] }}</div>
+        <!-- Tarjetas de resumen instantáneo -->
+        <div class="px-5 py-4 bg-sky-50/50 border-b border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3"
+             x-show="Object.keys(report.summary || {}).length > 0">
+            <template x-for="[sk, sv] in Object.entries(report.summary || {})" :key="sk">
+                <div class="bg-white rounded-lg border border-slate-200 px-3.5 py-2.5">
+                    <div class="text-[11px] font-semibold uppercase text-slate-500" x-text="sk"></div>
+                    <div class="text-lg font-bold text-[#0F2744] mt-0.5" x-text="sv"></div>
                 </div>
-            @endforeach
+            </template>
         </div>
-    @endif
 
-    <!-- Tabla de resultados directamente en pantalla -->
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <h2 class="font-bold text-[#0F2744] text-base">{{ $report['title'] }}</h2>
-            <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
-                {{ count($report['rows']) }} registro(s)
-            </span>
-        </div>
+        <!-- Tabla de resultados en vivo -->
         <div class="overflow-x-auto">
-            <table class="w-full text-sm text-left">
-                <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+            <table class="w-full text-xs text-left">
+                <thead class="bg-[#0F2744] text-white uppercase">
                     <tr>
-                        @foreach($report['columns'] as $col)
-                            <th class="px-4 py-3 whitespace-nowrap">{{ $col }}</th>
-                        @endforeach
+                        <template x-for="(col, ci) in (report.columns || [])" :key="ci">
+                            <th class="px-3.5 py-3 font-bold whitespace-nowrap" x-text="col"></th>
+                        </template>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
-                    @forelse($report['rows'] as $row)
-                        <tr class="hover:bg-slate-50">
-                            @foreach($row as $idx => $cell)
-                                <td class="px-4 py-3 text-xs {{ $idx === 0 ? 'font-semibold text-[#0F2744]' : 'text-slate-700' }}">
-                                    {{ $cell }}
-                                </td>
-                            @endforeach
-                        </tr>
-                    @empty
+                    <template x-if="filteredRows().length === 0">
                         <tr>
-                            <td colspan="{{ count($report['columns']) }}" class="p-10 text-center text-sm text-slate-500">
-                                No se encontraron registros con los filtros seleccionados.
+                            <td :colspan="(report.columns || []).length || 1" class="p-8 text-center text-sm text-slate-500">
+                                No hay registros que coincidan con las fechas o filtros seleccionados.
                             </td>
                         </tr>
-                    @endforelse
+                    </template>
+                    <template x-for="(row, ri) in filteredRows()" :key="ri">
+                        <tr class="hover:bg-slate-50">
+                            <template x-for="(cell, ci) in row" :key="ci">
+                                <td class="px-3.5 py-2.5 text-slate-700" :class="ci === 0 ? 'font-semibold text-[#0F2744] whitespace-nowrap' : ''" x-text="cell ?? '—'"></td>
+                            </template>
+                        </tr>
+                    </template>
                 </tbody>
             </table>
+        </div>
+
+        <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between">
+            <span>Mostrando <strong x-text="filteredRows().length"></strong> registro(s) en pantalla al instante.</span>
+            <span>Vista en vivo · SIGA Académico</span>
         </div>
     </div>
 </div>
